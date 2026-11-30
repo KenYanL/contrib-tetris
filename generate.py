@@ -371,7 +371,14 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
             "Only the colors change; the calendar is still read or fetched as usual"
         ),
     )
-    parser.add_argument("--print-stats", action="store_true", help="Print the piece inventory")
+    parser.add_argument(
+        "--print-stats",
+        action="store_true",
+        help=(
+            "Print the piece inventory and the palette actually used, "
+            "for example palette=auto resolved=christmas palette_date=2026-12-25"
+        ),
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -531,6 +538,7 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
             f"leftover_cells={small}"
         )
         print(" ".join(f"{name}={counts[name]}" for name in sorted(counts)))
+        print(f"palette={palette_name} resolved={palette} palette_date={palette_day.isoformat()}")
     return 0
 
 

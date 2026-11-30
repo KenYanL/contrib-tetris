@@ -626,6 +626,36 @@ class GenerateCliTests(unittest.TestCase):
             self.assertIn("#aceebb", light.read_text(encoding="utf-8"))
             self.assertIn("#56d364", dark.read_text(encoding="utf-8"))
             self.assertLess(light.stat().st_size, 80_000)
+            self.assertIn("palette=default resolved=default palette_date=", proc.stdout)
+
+    def test_print_stats_names_the_palette_auto_picked(self) -> None:
+        cases = {
+            "2026-12-25": "palette=auto resolved=christmas palette_date=2026-12-25",
+            "2029-02-14": "palette=auto resolved=lunarnewyear>valentine palette_date=2029-02-14",
+            "2026-07-01": "palette=auto resolved=default palette_date=2026-07-01",
+        }
+        for day, expected in cases.items():
+            with self.subTest(day=day), tempfile.TemporaryDirectory() as tmp:
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "generate.py"),
+                        "--input",
+                        str(SAMPLE),
+                        "--out",
+                        tmp,
+                        "--palette",
+                        "auto",
+                        "--palette-date",
+                        day,
+                        "--print-stats",
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn(expected, proc.stdout.splitlines())
 
 
 class InputValidationTests(unittest.TestCase):
