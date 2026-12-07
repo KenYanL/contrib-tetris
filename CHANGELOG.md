@@ -14,6 +14,10 @@ release.
 
 - `--print-stats` now ends with a line naming the palette that was actually used, for example `palette=auto resolved=christmas palette_date=2026-12-25` or `palette=auto resolved=lunarnewyear>valentine palette_date=2029-02-14`. `palette_date` is `--palette-date` when given and today's UTC date otherwise, so a workflow log shows which holiday `auto` picked (2026-11-30).
 
+### Fixed
+
+- A GitHub API call that times out while the reply is being read, or that gets back something other than a JSON object with \`data\` (for example a proxy's HTML error page), now fails with a \`contrib-tetris:\` message instead of a Python traceback, and no SVG is written (2026-12-07).
+
 ## [v1.5.0] - 2026-11-16
 
 ### Added

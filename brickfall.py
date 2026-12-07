@@ -966,9 +966,21 @@ def _graphql(token: str, query: str, variables: dict) -> dict:
         raise GraphQLError(f"GitHub GraphQL HTTP {exc.code}: {detail}") from exc
     except urllib.error.URLError as exc:
         raise GraphQLError(f"GitHub GraphQL request failed: {exc.reason}") from exc
+    except TimeoutError as exc:
+        # A timeout while reading the body is not wrapped in URLError.
+        raise GraphQLError("GitHub GraphQL request timed out after 45 seconds") from exc
+    except OSError as exc:
+        raise GraphQLError(f"GitHub GraphQL request failed: {exc}") from exc
+    except ValueError as exc:
+        # json.JSONDecodeError (and bad UTF-8) from a proxy or error page.
+        raise GraphQLError("GitHub GraphQL returned a response that is not JSON") from exc
+    if not isinstance(payload, dict):
+        raise GraphQLError("GitHub GraphQL returned JSON that is not an object")
     if payload.get("errors"):
         message = "; ".join(str(item.get("message", item)) for item in payload["errors"])
         raise GraphQLError(message)
+    if not isinstance(payload.get("data"), dict):
+        raise GraphQLError("GitHub GraphQL response has no data")
     return payload["data"]
 
 
