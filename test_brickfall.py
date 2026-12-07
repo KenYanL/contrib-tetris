@@ -1475,6 +1475,37 @@ class ApiFailureTests(unittest.TestCase):
                 _graphql("token", "query { viewer { login } }", {})
         self.assertIn("timed out", str(network.exception))
 
+    def test_read_timeouts_and_bad_bodies_are_graphql_errors(self) -> None:
+        """A body-read timeout or a non-JSON reply used to escape as a traceback."""
+
+        class Reply(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class SlowReply(Reply):
+            def read(self, *args):
+                raise TimeoutError("The read operation timed out")
+
+        cases = (
+            (SlowReply(b""), "timed out after 45 seconds"),
+            (Reply(b"<html>502 Bad Gateway</html>"), "not JSON"),
+            (Reply(b"[]"), "not an object"),
+            (Reply(b'{"data": null}'), "has no data"),
+        )
+        for reply, expected in cases:
+            with self.subTest(expected=expected):
+                with patch("urllib.request.urlopen", return_value=reply):
+                    with self.assertRaises(GraphQLError) as caught:
+                        _graphql("token", "query { viewer { login } }", {})
+                self.assertIn(expected, str(caught.exception))
+
+        ok = Reply(b'{"data": {"user": null}}')
+        with patch("urllib.request.urlopen", return_value=ok):
+            self.assertEqual(_graphql("token", "query { viewer { login } }", {}), {"user": None})
+
     def test_cli_prints_graphql_errors_and_writes_nothing(self) -> None:
         """API failures used to escape as a traceback after inputs were accepted."""
         messages = (
