@@ -18,6 +18,7 @@ release.
 
 ### Fixed
 
+- The README Inputs table now lists the `midautumn` palette (crediting ColorsWall) and its `auto` Mid-Autumn days. A new test fails when a palette in the catalog is missing from the README Inputs `palette` row or from the `palette` input description in `action.yml` (2026-12-14).
 - A GitHub API call that times out while the reply is being read, or that gets back something other than a JSON object with `data` (for example a proxy's HTML error page), now fails with a `contrib-tetris:` message instead of a Python traceback, and no SVG is written (2026-12-07).
 
 ## [v1.5.0] - 2026-11-16
