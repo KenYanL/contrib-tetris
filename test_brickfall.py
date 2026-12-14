@@ -2104,6 +2104,22 @@ class PaletteTests(unittest.TestCase):
                 self.assertIn(format_auto_dates(spec.auto_dates), text)
         self.assertIn("auto", text)
 
+    def test_readme_and_action_palette_docs_name_every_catalog_palette(self) -> None:
+        """A new catalog entry must also reach the README Inputs row and action.yml.
+
+        The midautumn palette once shipped without its README Inputs entry.
+        """
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        row = next(line for line in readme.splitlines() if line.startswith("| `palette` |"))
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        start = action.index("\n  palette:\n")
+        end = action.index("\noutputs:", start)
+        action_palette = action[start:end]
+        for name, _spec in PALETTE_CATALOG:
+            self.assertIn(f"`{name}`", row, f"README Inputs palette row misses {name}")
+            self.assertRegex(action_palette, rf"\b{name}\b", f"action.yml palette input misses {name}")
+        self.assertIn("`auto`", row)
+
     def test_halloween_colors_replace_green_levels_and_default_svg_is_unchanged(self) -> None:
         """Primer Halloween levels 1-4, with the default empty cell left in place.
 
