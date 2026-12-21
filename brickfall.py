@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Iterable, Iterator, Sequence
+from typing import Callable, Iterable, Iterator, Sequence
 
 
 # Live github.com Primer tokens (contribution.default), captured 2026-10-17.
@@ -224,6 +224,44 @@ MIDAUTUMN_DATES: tuple[date, ...] = (
 # UTC days after it.
 MIDAUTUMN_SPAN_DAYS = 3
 
+# SchemeColor's Thanksgiving Color Scheme
+# (https://www.schemecolor.com/thanksgiving-color-palette.php):
+# 5a391e, b78c55, f9f1d9, 808834, b95328, dc6d27.
+# #f9f1d9 (a pale cream, too close to the light empty cell) and
+# #808834 (an olive green) are dropped. Level 0 keeps the neutral
+# GitHub empty cell. The other four colors run from lightest to
+# darkest on the light graph and the reverse on the dark graph.
+# Text and the cell border match the default theme.
+# Light: #eff2f5 #b78c55 #dc6d27 #b95328 #5a391e
+# Dark:  #151b23 #5a391e #b95328 #dc6d27 #b78c55
+THANKSGIVING_PALETTES: dict[str, dict[str, object]] = {
+    "light": {
+        "levels": ("#eff2f5", "#b78c55", "#dc6d27", "#b95328", "#5a391e"),
+        "text": "#59636e",
+        "border": "rgba(31,35,40,0.06)",
+    },
+    "dark": {
+        "levels": ("#151b23", "#5a391e", "#b95328", "#dc6d27", "#b78c55"),
+        "text": "#9198a1",
+        "border": "rgba(240,246,252,0.05)",
+    },
+}
+
+
+def is_us_thanksgiving(day: date) -> bool:
+    """True on US Thanksgiving, the fourth Thursday of November (UTC).
+
+    The fourth Thursday is always between 22 and 28 November, so a
+    Thursday in that range is the fourth one. date.weekday() is 3 for
+    Thursday. The day is a UTC calendar date, like every other ``auto``
+    holiday.
+    """
+    return day.month == 11 and day.weekday() == 3 and 22 <= day.day <= 28
+
+
+THANKSGIVING_RULE_TEXT = "the fourth Thursday of November"
+
+
 @dataclass(frozen=True)
 class PaletteTransition:
     """A color fade from one concrete palette to another.
@@ -253,7 +291,12 @@ class PaletteSpec:
     Chinese traditional festival, ``western`` for a Western holiday, or
     ``none`` for the default green graph. When a Chinese date and a
     Western date coincide, ``auto`` fades from the Chinese palette to
-    the Western one.
+    the Western one. ``auto_rule`` is a test on the UTC date for a
+    holiday fixed by a weekday rule instead of a date, such as US
+    Thanksgiving on the fourth Thursday of November. ``auto_rule_text``
+    names that rule in the help and error text, for example ``the
+    fourth Thursday of November``. None means ``auto`` never uses a
+    rule for this palette.
     """
 
     themes: dict[str, dict[str, object]]
@@ -261,6 +304,8 @@ class PaletteSpec:
     auto_days: tuple[tuple[int, int], ...] = ()
     auto_dates: tuple[date, ...] = ()
     tradition: str = "western"
+    auto_rule: Callable[[date], bool] | None = None
+    auto_rule_text: str = ""
 
 
 def _holiday_window(
@@ -290,8 +335,9 @@ def _holiday_window(
 # Concrete palettes in the order ``auto`` checks them. ``default`` is first
 # and is the fallback, so it lists no days. To add a holiday, append one
 # entry with its light and dark scales, the phrase for the error text, and
-# either the UTC month-days it covers every year or the UTC dates for a
-# holiday that moves. A Chinese festival and a Western holiday may share
+# either the UTC month-days it covers every year, the UTC dates for a
+# holiday that moves, or a weekday rule such as the fourth Thursday of
+# November. A Chinese festival and a Western holiday may share
 # a calendar day; ``auto`` then fades from the Chinese palette to the
 # Western one. Two holidays of the same tradition cannot share a day.
 PALETTE_CATALOG: tuple[tuple[str, PaletteSpec], ...] = (
@@ -340,6 +386,15 @@ PALETTE_CATALOG: tuple[tuple[str, PaletteSpec], ...] = (
             "ColorsWall's mooncake egg yolk palette",
             auto_dates=_holiday_window(MIDAUTUMN_DATES, MIDAUTUMN_SPAN_DAYS),
             tradition="chinese",
+        ),
+    ),
+    (
+        "thanksgiving",
+        PaletteSpec(
+            THANKSGIVING_PALETTES,
+            "SchemeColor's Thanksgiving Color Scheme",
+            auto_rule=is_us_thanksgiving,
+            auto_rule_text=THANKSGIVING_RULE_TEXT,
         ),
     ),
 )
@@ -463,6 +518,37 @@ def _validate_palette_catalog(
                     owner, name, traditions, when.isoformat()
                 )
             seen_dates[when] = name
+        if spec.auto_rule is not None:
+            if not callable(spec.auto_rule):
+                raise ValueError(f"palette {name!r} auto_rule must be callable.")
+            if not isinstance(spec.auto_rule_text, str) or spec.auto_rule_text.strip() == "":
+                raise ValueError(f"palette {name!r} needs auto_rule_text naming its rule.")
+            if name == "default":
+                raise ValueError("default cannot list an auto rule.")
+        elif spec.auto_rule_text:
+            raise ValueError(f"palette {name!r} has auto_rule_text but no auto_rule.")
+    # A weekday rule can land on a listed day in some years only, so each
+    # overlap is recorded for that exact date. Scanning one 400-year
+    # Gregorian cycle covers every weekday and date combination.
+    rules = [(name, spec) for name, spec in catalog if spec.auto_rule is not None]
+    if rules:
+        scan_start = date(2000, 1, 1)
+        scan_days = (date(2400, 1, 1) - scan_start).days
+        for offset in range(scan_days):
+            when = scan_start + timedelta(days=offset)
+            hits = [name for name, spec in rules if spec.auto_rule(when)]
+            for index, name in enumerate(hits):
+                owners = hits[:index]
+                owner = seen_dates.get(when)
+                if owner is not None and owner != name:
+                    owners.append(owner)
+                owner = seen_days.get((when.month, when.day))
+                if owner is not None and owner != name:
+                    owners.append(owner)
+                for other in owners:
+                    date_fades[when] = _fade_or_conflict(
+                        other, name, traditions, when.isoformat()
+                    )
     return day_fades, date_fades
 
 
@@ -479,6 +565,11 @@ AUTO_HOLIDAYS: tuple[tuple[str, tuple[tuple[int, int], ...], tuple[date, ...]], 
     (name, spec.auto_days, spec.auto_dates)
     for name, spec in PALETTE_CATALOG
     if spec.auto_days or spec.auto_dates
+)
+# Weekday-rule holidays, in catalog order. ``auto`` checks them after the
+# listed days and dates.
+AUTO_RULES: tuple[tuple[str, Callable[[date], bool]], ...] = tuple(
+    (name, spec.auto_rule) for name, spec in PALETTE_CATALOG if spec.auto_rule is not None
 )
 
 _MONTHS = (
@@ -589,6 +680,8 @@ def palette_hint() -> str:
             auto_parts.append(f"{name} on {format_auto_days(spec.auto_days)} (UTC)")
         if spec.auto_dates:
             auto_parts.append(f"{name} on {format_auto_dates(spec.auto_dates)} (UTC)")
+        if spec.auto_rule is not None:
+            auto_parts.append(f"{name} on {spec.auto_rule_text} (UTC)")
     return (
         f"Use {named}, or auto to use {', '.join(auto_parts)}, and default every other day."
         + _fade_help()
@@ -619,6 +712,8 @@ def palette_cli_help() -> str:
             outside_parts.append(
                 f"A year outside {min(years)}-{max(years)} stays on default for {name}"
             )
+        if spec.auto_rule is not None:
+            auto_parts.append(f"{name} on {spec.auto_rule_text} (UTC)")
     if auto_parts:
         parts.append(
             f"auto uses {', '.join(auto_parts)}, and default every other day."
@@ -645,14 +740,16 @@ def resolve_palette(name: str, today: date) -> str | PaletteTransition:
     """Return the concrete palette, or a fade, for ``name`` on ``today``.
 
     ``default``, ``halloween``, ``christmas``, ``newyear``,
-    ``valentine``, ``lunarnewyear``, and ``midautumn`` are returned as given. A name
+    ``valentine``, ``lunarnewyear``, ``midautumn``, and ``thanksgiving``
+    are returned as given. A name
     such as ``lunarnewyear>valentine`` becomes a ``PaletteTransition``.
     ``auto`` follows ``PALETTE_CATALOG``: halloween on 31 October,
     christmas on 24-26 December, newyear on 1 January, valentine on 14
     February, lunarnewyear on each tabulated Lunar New Year date
     plus the next two UTC days (2026-2035), and midautumn on each
     tabulated Mid-Autumn Festival date plus the next two UTC days
-    (2026-2035). When a Chinese traditional festival and a Western holiday
+    (2026-2035), and thanksgiving on US Thanksgiving, the fourth
+    Thursday of November, every year. When a Chinese traditional festival and a Western holiday
     share a UTC day, ``auto`` fades from the Chinese palette to the
     Western one (14 February 2029 is lunarnewyear fading into valentine).
     1 January stays newyear. Every other day is ``default``, including
@@ -674,6 +771,9 @@ def resolve_palette(name: str, today: date) -> str | PaletteTransition:
             return AUTO_TRANSITIONS_DAYS[key]
         for palette, days, dates in AUTO_HOLIDAYS:
             if key in days or today in dates:
+                return palette
+        for palette, rule in AUTO_RULES:
+            if rule(today):
                 return palette
         return "default"
     if name not in PALETTE_TABLES:
