@@ -38,6 +38,8 @@ from brickfall import (  # noqa: E402
     MIDAUTUMN_PALETTES,
     MIDAUTUMN_SPAN_DAYS,
     NEWYEAR_PALETTES,
+    THANKSGIVING_PALETTES,
+    THANKSGIVING_RULE_TEXT,
     VALENTINE_DAY,
     VALENTINE_PALETTES,
     ORIENTATIONS,
@@ -58,6 +60,7 @@ from brickfall import (  # noqa: E402
     Day,
     GraphQLError,
     PaletteSpec,
+    is_us_thanksgiving,
     _graphql,
     _validate_palette_catalog,
     calendar_from_json,
@@ -1591,7 +1594,14 @@ def _auto_choice(day: date):
         return AUTO_TRANSITIONS_DAYS[key]
     dated = {when: name for name, spec in PALETTE_CATALOG for when in spec.auto_dates}
     recurring = {(month, day_): name for name, spec in PALETTE_CATALOG for month, day_ in spec.auto_days}
-    return dated.get(day, recurring.get(key, "default"))
+    if day in dated:
+        return dated[day]
+    if key in recurring:
+        return recurring[key]
+    for name, spec in PALETTE_CATALOG:
+        if spec.auto_rule is not None and spec.auto_rule(day):
+            return name
+    return "default"
 
 
 class PaletteTests(unittest.TestCase):
@@ -1624,12 +1634,15 @@ class PaletteTests(unittest.TestCase):
             "Color Hunt's New Year gold palette, valentine for SchemeColor's "
             "Valentine's Hearts palette, lunarnewyear for SchemeColor's "
             "Chinese gold and red palette, midautumn for ColorsWall's "
-            "mooncake egg yolk palette, or auto to use halloween "
+            "mooncake egg yolk palette, thanksgiving for SchemeColor's "
+            "Thanksgiving Color Scheme, or auto to use halloween "
             "on 31 October (UTC), christmas on 24-26 December (UTC), newyear on "
             "1 January (UTC), valentine on 14 February (UTC), lunarnewyear on "
             + lunar_days
             + " (UTC), midautumn on "
             + midautumn_days
+            + " (UTC), thanksgiving on "
+            + THANKSGIVING_RULE_TEXT
             + " (UTC), and default every other day."
             + fade_help
         )
@@ -1643,6 +1656,7 @@ class PaletteTests(unittest.TestCase):
         self.assertEqual(parse_palette(" Valentine "), "valentine")
         self.assertEqual(parse_palette(" LunarNewYear "), "lunarnewyear")
         self.assertEqual(parse_palette(" MidAutumn "), "midautumn")
+        self.assertEqual(parse_palette(" Thanksgiving "), "thanksgiving")
         self.assertEqual(parse_palette(" LunarNewYear > Valentine "), "lunarnewyear>valentine")
         self.assertEqual(parse_palette("AUTO"), "auto")
         for bad in ("", " ", "green", "seasonal", "winter", "none", "0", None, 1, True):
@@ -1901,11 +1915,22 @@ class PaletteTests(unittest.TestCase):
                 ("valentine", (VALENTINE_DAY,), ()),
                 ("lunarnewyear", (), lunar_dates),
                 ("midautumn", (), midautumn_dates),
+                ("thanksgiving", (), ()),
             ],
         )
         self.assertEqual(
             PALETTE_NAMES,
-            ("default", "halloween", "christmas", "newyear", "valentine", "lunarnewyear", "midautumn", "auto"),
+            (
+                "default",
+                "halloween",
+                "christmas",
+                "newyear",
+                "valentine",
+                "lunarnewyear",
+                "midautumn",
+                "thanksgiving",
+                "auto",
+            ),
         )
         self.assertEqual(
             AUTO_HOLIDAYS,
@@ -1925,6 +1950,7 @@ class PaletteTests(unittest.TestCase):
         self.assertIs(PALETTE_TABLES["valentine"], VALENTINE_PALETTES)
         self.assertIs(PALETTE_TABLES["lunarnewyear"], LUNAR_NEW_YEAR_PALETTES)
         self.assertIs(PALETTE_TABLES["midautumn"], MIDAUTUMN_PALETTES)
+        self.assertIs(PALETTE_TABLES["thanksgiving"], THANKSGIVING_PALETTES)
         self.assertEqual(format_auto_days(((10, 31),)), "31 October")
         self.assertEqual(format_auto_days(((12, 26), (12, 24), (12, 25))), "24-26 December")
         self.assertEqual(
@@ -1960,8 +1986,10 @@ class PaletteTests(unittest.TestCase):
             last = date(year, 12, 31)
             while day <= last:
                 expected = rules.get((day.month, day.day), "default")
+                if expected == "default":
+                    expected = _auto_choice(day)
                 self.assertEqual(resolve_palette("auto", day), expected, day.isoformat())
-                for concrete in ("default", "halloween", "christmas", "newyear", "valentine", "lunarnewyear", "midautumn"):
+                for concrete in ("default", "halloween", "christmas", "newyear", "valentine", "lunarnewyear", "midautumn", "thanksgiving"):
                     self.assertEqual(resolve_palette(concrete, day), concrete, day.isoformat())
                 day += timedelta(days=1)
         self.assertEqual(resolve_palette("auto", date(2024, 2, 29)), "default")
@@ -3069,6 +3097,293 @@ class PaletteTests(unittest.TestCase):
                 self.assertFalse(light.exists())
                 self.assertFalse(dark.exists())
                 self.assertFalse(missing.exists())
+
+
+    def test_thanksgiving_colors_are_the_schemecolor_thanksgiving_scale(self) -> None:
+        """SchemeColor Thanksgiving Color Scheme levels 1-4, lightest to darkest.
+
+        The four kept source colors are used exactly. #f9f1d9 and
+        #808834 are not in the scale. Light runs lightest to darkest
+        and dark runs the other way. Level 0 stays the empty cell.
+        The other holiday colors stay off this graph.
+        """
+        calendar = _tiny_calendar()
+        pieces = pieces_for_calendar(calendar)
+        expected = {
+            "light": ("#eff2f5", "#b78c55", "#dc6d27", "#b95328", "#5a391e"),
+            "dark": ("#151b23", "#5a391e", "#b95328", "#dc6d27", "#b78c55"),
+        }
+        source = ("#b78c55", "#dc6d27", "#b95328", "#5a391e")
+        for theme in ("light", "dark"):
+            plain = render_svg(calendar, pieces, theme)
+            thanksgiving = render_svg(calendar, pieces, theme, palette="thanksgiving")
+            self.assertNotEqual(plain, thanksgiving)
+            green = PALETTES[theme]["levels"]
+            harvest = THANKSGIVING_PALETTES[theme]["levels"]
+            self.assertEqual(harvest, expected[theme])
+            self.assertEqual(harvest[1:], source if theme == "light" else tuple(reversed(source)))
+            self.assertEqual(len(harvest), 5)
+            self.assertEqual(len(set(harvest)), 5)
+            for dropped in ("#f9f1d9", "#808834"):
+                self.assertNotIn(dropped, harvest)
+            self.assertEqual(green[0], harvest[0])
+            self.assertEqual(THANKSGIVING_PALETTES[theme]["text"], PALETTES[theme]["text"])
+            self.assertEqual(THANKSGIVING_PALETTES[theme]["border"], PALETTES[theme]["border"])
+            self.assertIn(f'fill="{green[0]}"', thanksgiving)
+            for level in range(1, 5):
+                self.assertIn(f'fill="{harvest[level]}"', thanksgiving)
+                self.assertNotIn(f'fill="{green[level]}"', thanksgiving)
+                for other in (
+                    HALLOWEEN_PALETTES,
+                    CHRISTMAS_PALETTES,
+                    NEWYEAR_PALETTES,
+                    VALENTINE_PALETTES,
+                    LUNAR_NEW_YEAR_PALETTES,
+                    MIDAUTUMN_PALETTES,
+                ):
+                    self.assertNotEqual(harvest[level], other[theme]["levels"][level])
+            self.assertIn('href="#b' + theme[0], thanksgiving)
+
+    def test_thanksgiving_rule_is_the_fourth_thursday_of_november(self) -> None:
+        """is_us_thanksgiving matches one November Thursday a year, 22-28.
+
+        Checked against an independent count: the Thursdays of November
+        in order, every year from 1970 to 2100.
+        """
+        self.assertEqual(THANKSGIVING_RULE_TEXT, "the fourth Thursday of November")
+        for year in range(1970, 2101):
+            thursdays = [
+                date(year, 11, day)
+                for day in range(1, 31)
+                if date(year, 11, day).weekday() == 3
+            ]
+            self.assertIn(len(thursdays), (4, 5))
+            fourth = thursdays[3]
+            self.assertTrue(22 <= fourth.day <= 28, fourth)
+            day = date(year, 1, 1)
+            while day.year == year:
+                self.assertEqual(is_us_thanksgiving(day), day == fourth, day.isoformat())
+                day += timedelta(days=1)
+        self.assertTrue(is_us_thanksgiving(date(2026, 11, 26)))
+        self.assertTrue(is_us_thanksgiving(date(2027, 11, 25)))
+        # 22 November is the fourth Thursday when 1 November is a Thursday.
+        self.assertEqual(date(2029, 11, 1).weekday(), 3)
+        self.assertTrue(is_us_thanksgiving(date(2029, 11, 22)))
+        # 28 November is the fourth Thursday when 1 November is a Friday.
+        self.assertEqual(date(2030, 11, 1).weekday(), 4)
+        self.assertTrue(is_us_thanksgiving(date(2030, 11, 28)))
+
+    def test_auto_palette_is_thanksgiving_on_the_fourth_thursday_of_november(self) -> None:
+        """auto paints thanksgiving on US Thanksgiving only, every year.
+
+        The third Thursday (15-21 November), the fifth Thursday when
+        there is one, other weekdays of 22-28 November, and the days
+        beside Thanksgiving stay on the green graph. Thanksgiving is in
+        late November, so it never shares a day with Halloween,
+        Christmas, New Year, Valentine's Day, Lunar New Year, or
+        Mid-Autumn Festival.
+        """
+        known = {
+            2024: date(2024, 11, 28),
+            2025: date(2025, 11, 27),
+            2026: date(2026, 11, 26),
+            2027: date(2027, 11, 25),
+            2028: date(2028, 11, 23),
+            2029: date(2029, 11, 22),
+            2030: date(2030, 11, 28),
+        }
+        for year, thanks in known.items():
+            self.assertEqual(resolve_palette("auto", thanks), "thanksgiving", thanks)
+            self.assertEqual(resolve_palette("auto", thanks - timedelta(days=1)), "default", year)
+            self.assertEqual(resolve_palette("auto", thanks + timedelta(days=1)), "default", year)
+            # Black Friday is the day after Thanksgiving.
+            self.assertEqual((thanks + timedelta(days=1)).weekday(), 4)
+        self.assertEqual(resolve_palette("auto", date(2026, 11, 26)), "thanksgiving")
+        self.assertEqual(resolve_palette("auto", date(2027, 11, 25)), "thanksgiving")
+        # Other Thursdays of November stay green.
+        for other_thursday in (
+            date(2026, 11, 5),
+            date(2026, 11, 12),
+            date(2026, 11, 19),  # third Thursday
+            date(2027, 11, 4),
+            date(2027, 11, 11),
+            date(2027, 11, 18),  # third Thursday
+            date(2029, 11, 1),
+            date(2029, 11, 8),
+            date(2029, 11, 15),
+            date(2029, 11, 29),  # fifth Thursday
+            date(2030, 11, 7),
+            date(2030, 11, 14),
+            date(2030, 11, 21),
+        ):
+            self.assertEqual(other_thursday.weekday(), 3, other_thursday)
+            self.assertEqual(resolve_palette("auto", other_thursday), "default", other_thursday)
+        # Other weekdays inside 22-28 November stay green.
+        for day_number in range(22, 29):
+            day = date(2026, 11, day_number)
+            if day.weekday() != 3:
+                self.assertEqual(resolve_palette("auto", day), "default", day)
+        # A Thursday outside November stays green, even on day 22-28.
+        for outside in (date(2026, 10, 22), date(2026, 12, 24), date(2027, 5, 27)):
+            self.assertEqual(outside.weekday(), 3, outside)
+            self.assertNotEqual(resolve_palette("auto", outside), "thanksgiving", outside)
+        # No overlap with the other holidays, across many years.
+        chinese = {
+            when
+            for name, spec in PALETTE_CATALOG
+            if spec.tradition == "chinese"
+            for when in spec.auto_dates
+        }
+        for year in range(1970, 2101):
+            thanks = next(
+                date(year, 11, day)
+                for day in range(22, 29)
+                if date(year, 11, day).weekday() == 3
+            )
+            self.assertEqual(resolve_palette("auto", thanks), "thanksgiving", thanks)
+            self.assertNotIn(thanks, chinese, thanks)
+            self.assertNotIn(thanks, AUTO_TRANSITIONS_DATES, thanks)
+            self.assertNotIn((thanks.month, thanks.day), AUTO_TRANSITIONS_DAYS, thanks)
+        self.assertEqual(resolve_palette("auto", date(2026, 10, 31)), "halloween")
+        # An explicit palette ignores the date.
+        self.assertEqual(resolve_palette("thanksgiving", date(2026, 7, 1)), "thanksgiving")
+        self.assertEqual(resolve_palette("default", date(2026, 11, 26)), "default")
+        self.assertEqual(resolve_palette("halloween", date(2026, 11, 26)), "halloween")
+
+    def test_catalog_rule_overlap_is_checked_for_each_year(self) -> None:
+        """A weekday rule that lands on another holiday is rejected or fades."""
+        catalog = dict(PALETTE_CATALOG)
+        default = catalog["default"]
+        halloween = catalog["halloween"]
+        lunar = catalog["lunarnewyear"]
+
+        def is_october_31(day: date) -> bool:
+            return (day.month, day.day) == (10, 31)
+
+        clash = PaletteSpec(
+            halloween.themes,
+            "a weekday rule",
+            auto_rule=is_october_31,
+            auto_rule_text="31 October",
+        )
+        with self.assertRaises(ValueError) as caught:
+            _validate_palette_catalog(
+                (("default", default), ("halloween", halloween), ("clash", clash))
+            )
+        self.assertIn("halloween", str(caught.exception))
+        self.assertIn("clash", str(caught.exception))
+
+        # 14 February 2029 is a tabulated Lunar New Year day. A Western
+        # rule on 14 February fades from the Chinese palette there.
+        def is_february_14(day: date) -> bool:
+            return (day.month, day.day) == (2, 14)
+
+        western_rule = PaletteSpec(
+            halloween.themes,
+            "a weekday rule",
+            auto_rule=is_february_14,
+            auto_rule_text="14 February",
+        )
+        _days, dates = _validate_palette_catalog(
+            (("default", default), ("lunarnewyear", lunar), ("westernrule", western_rule))
+        )
+        self.assertEqual(dates[date(2029, 2, 14)], PaletteTransition("lunarnewyear", "westernrule"))
+
+        no_text = PaletteSpec(halloween.themes, "a weekday rule", auto_rule=is_october_31)
+        with self.assertRaises(ValueError) as caught:
+            _validate_palette_catalog((("default", default), ("notext", no_text)))
+        self.assertIn("auto_rule_text", str(caught.exception))
+
+        text_only = PaletteSpec(halloween.themes, "a weekday rule", auto_rule_text="31 October")
+        with self.assertRaises(ValueError) as caught:
+            _validate_palette_catalog((("default", default), ("textonly", text_only)))
+        self.assertIn("no auto_rule", str(caught.exception))
+
+    def test_cli_palette_flag_selects_thanksgiving(self) -> None:
+        import json
+
+        payload = _json_calendar(
+            "demo",
+            date(2026, 10, 11),
+            date(2026, 10, 17),
+            {date(2026, 10, 12): (3, 2)},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "calendar.json"
+            source.write_text(json.dumps(payload), encoding="utf-8")
+            folder = Path(tmp) / "thanksgiving"
+            proc = _run_generate(
+                [
+                    "--input",
+                    str(source),
+                    "--out",
+                    str(folder),
+                    "--seed",
+                    "0",
+                    "--palette",
+                    " Thanksgiving ",
+                ],
+                env=os.environ.copy(),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            light = (folder / "tetris-contrib.svg").read_text(encoding="utf-8")
+            dark = (folder / "tetris-contrib-dark.svg").read_text(encoding="utf-8")
+            for color in ("#b78c55", "#dc6d27", "#b95328", "#5a391e"):
+                self.assertIn(f'fill="{color}"', light)
+                self.assertIn(f'fill="{color}"', dark)
+            for dropped in ("#f9f1d9", "#808834"):
+                self.assertNotIn(f'fill="{dropped}"', light)
+                self.assertNotIn(f'fill="{dropped}"', dark)
+            self.assertIn('fill="#eff2f5"', light)
+            self.assertIn('fill="#151b23"', dark)
+            self.assertNotIn('fill="#aceebb"', light)
+            self.assertNotIn('fill="#fca454"', light)
+            self.assertNotIn('fill="#56d364"', dark)
+            self.assertNotIn('fill="#964802"', dark)
+
+            auto_folder = Path(tmp) / "auto"
+            proc = _run_generate(
+                [
+                    "--input",
+                    str(source),
+                    "--out",
+                    str(auto_folder),
+                    "--seed",
+                    "0",
+                    "--palette",
+                    "auto",
+                    "--palette-date",
+                    "2026-11-26",
+                    "--print-stats",
+                ],
+                env=os.environ.copy(),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(
+                "palette=auto resolved=thanksgiving palette_date=2026-11-26",
+                proc.stdout.splitlines(),
+            )
+            self.assertEqual(
+                (auto_folder / "tetris-contrib.svg").read_text(encoding="utf-8"),
+                light,
+            )
+            self.assertEqual(
+                (auto_folder / "tetris-contrib-dark.svg").read_text(encoding="utf-8"),
+                dark,
+            )
+
+            action = (ROOT / "action.yml").read_text(encoding="utf-8")
+            self.assertIn("thanksgiving", action)
+            self.assertIn("fourth Thursday of November", action)
+            self.assertIn("https://www.schemecolor.com/thanksgiving-color-palette.php", action)
+            readme = (ROOT / "README.md").read_text(encoding="utf-8")
+            self.assertIn("thanksgiving", readme)
+            self.assertIn("https://www.schemecolor.com/thanksgiving-color-palette.php", readme)
+            self.assertIn("#b78c55", readme)
+            self.assertIn("#5a391e", readme)
+            changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+            self.assertIn("`thanksgiving`", changelog)
+
 
 
 def _fall_frames(svg: str) -> str:
