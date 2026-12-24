@@ -90,6 +90,16 @@ inputs:
       Omit the input to keep the usual green graph. An empty value is rejected.
     required: false
     default: "default"
+  snow:
+    description: >-
+      Pure CSS snowfall on both SVGs. auto (the default) adds falling snow only
+      when the christmas palette is painted, including palette auto on
+      24-26 December (UTC). on adds the snowfall with every palette. off never
+      adds it. The flakes are #f4f7fb on the dark SVG and #9bb6d6 on the light
+      SVG. The snow is hidden when the viewer asks for reduced motion.
+      An empty value is rejected.
+    required: false
+    default: "auto"
 
 outputs:
   svg_light_path:
@@ -114,6 +124,7 @@ runs:
         TETRIS_SEED: ${{ inputs.seed }}
         TETRIS_SPEED: ${{ inputs.speed }}
         TETRIS_PALETTE: ${{ inputs.palette }}
+        TETRIS_SNOW: ${{ inputs.snow }}
         # generate.py keeps SVG paths inside the workspace when this is 1.
         TETRIS_REQUIRE_RELATIVE: "1"
       run: |
@@ -135,6 +146,7 @@ runs:
           --seed "$seed"
           --speed "${TETRIS_SPEED-1.0}"
           --palette "${TETRIS_PALETTE-default}"
+          --snow "${TETRIS_SNOW-auto}"
         )
         if [ -n "$input" ]; then
           # calendar_json is set: read that file; token is unused.
