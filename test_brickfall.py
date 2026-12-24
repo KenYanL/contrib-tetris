@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import xml.dom.minidom
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -80,7 +81,9 @@ from brickfall import (  # noqa: E402
     pieces_for_calendar,
     profile_window,
     range_exceeds_one_year,
+    parse_snow,
     render_svg,
+    snow_enabled,
     resolve_palette,
     rotations,
     stack_order,
@@ -3492,6 +3495,105 @@ def _json_calendar(
         "end": end.isoformat(),
         "weeks": weeks,
     }
+
+
+
+class SnowTests(unittest.TestCase):
+    REDUCED = "@media (prefers-reduced-motion:reduce){#snow{display:none}}"
+
+    def _render(self, theme: str, palette: object = "christmas", snow: str = "auto") -> str:
+        cal = _tiny_calendar()
+        return render_svg(cal, pieces_for_calendar(cal), theme, palette=palette, snow=snow)
+
+    def test_auto_snows_only_with_christmas(self) -> None:
+        for theme in ("light", "dark"):
+            christmas = self._render(theme)
+            self.assertIn('id="snow"', christmas)
+            self.assertIn("@keyframes snow-fall", christmas)
+            self.assertIn(self.REDUCED, christmas)
+            self.assertIn('clip-path="url(#snow-clip)"', christmas)
+            self.assertNotIn("<script", christmas)
+            self.assertEqual(christmas.count('class="sf"'), 50)
+            xml.dom.minidom.parseString(christmas)
+            for palette in ("default", "halloween", "newyear", "thanksgiving"):
+                plain = self._render(theme, palette)
+                self.assertNotIn('id="snow"', plain)
+                self.assertNotIn("snow-fall", plain)
+
+    def test_on_and_off(self) -> None:
+        for palette in ("default", "halloween", "christmas"):
+            self.assertIn('id="snow"', self._render("dark", palette, "on"))
+        self.assertNotIn('id="snow"', self._render("dark", "christmas", "off"))
+        self.assertNotIn("snow-clip", self._render("dark", "christmas", "off"))
+
+    def test_light_uses_slate_flakes_and_dark_uses_near_white(self) -> None:
+        dark = self._render("dark")
+        light = self._render("light")
+        self.assertIn('fill="#f4f7fb" opacity', dark[dark.index('id="snow"') :])
+        snow_light = light[light.index('id="snow"') :]
+        self.assertIn('fill="#9bb6d6" opacity', snow_light)
+        self.assertNotIn('fill="#f4f7fb" opacity', snow_light)
+
+    def test_snow_is_deterministic_and_keeps_the_graph(self) -> None:
+        first = self._render("dark")
+        self.assertEqual(first, self._render("dark"))
+        plain = self._render("dark", "christmas", "off")
+        view = first.split('viewBox="0 0 ')[1].split('"')[0].split()
+        clip = (
+            '<clipPath id="snow-clip"><rect x="0" y="0" width="'
+            + view[0]
+            + '" height="'
+            + view[1]
+            + '"/></clipPath>'
+        )
+        self.assertIn(clip, first)
+        stripped = first.replace(clip, "", 1)
+        stripped = stripped[: stripped.index("<style>#snow")] + "</svg>\n"
+        self.assertEqual(stripped, plain)
+        self.assertIn("animation-delay:-", first)
+
+    def test_parse_snow(self) -> None:
+        self.assertEqual(parse_snow("auto"), "auto")
+        self.assertEqual(parse_snow(" ON "), "on")
+        self.assertEqual(parse_snow("off"), "off")
+        for bad in ("", "yes", None):
+            with self.assertRaises(ValueError):
+                parse_snow(bad)
+        self.assertTrue(snow_enabled("auto", "christmas"))
+        self.assertFalse(snow_enabled("auto", "default"))
+
+    def _cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(ROOT / "generate.py"), *args],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
+
+    def test_cli_snow_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = ["--input", "sample/contributions.json", "--palette", "christmas"]
+            off = self._cli(*base, "--out", str(Path(tmp) / "off"), "--snow", "off")
+            self.assertEqual(off.returncode, 0, off.stderr)
+            self.assertNotIn('id="snow"', (Path(tmp) / "off" / "tetris-contrib-dark.svg").read_text())
+            auto = self._cli(*base, "--out", str(Path(tmp) / "auto"))
+            self.assertEqual(auto.returncode, 0, auto.stderr)
+            for name in ("tetris-contrib.svg", "tetris-contrib-dark.svg"):
+                self.assertIn('id="snow"', (Path(tmp) / "auto" / name).read_text())
+            bad = self._cli(*base, "--out", str(Path(tmp) / "bad"), "--snow", "sometimes")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("contrib-tetris: snow", bad.stderr)
+            self.assertNotIn("Traceback", bad.stderr)
+            self.assertFalse((Path(tmp) / "bad").exists())
+
+    def test_action_exposes_snow_input(self) -> None:
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("\n  snow:\n", action)
+        self.assertIn("--snow ", action)
+        self.assertIn("TETRIS_SNOW-auto", action)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("snow", readme)
+        self.assertIn("--snow auto", readme)
 
 
 def _tiny_calendar() -> Calendar:

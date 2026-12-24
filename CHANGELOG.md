@@ -5,12 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the commit dates. `v1.1.0` points at the 2026-10-21 commit and
 `v1.2.0` at the 2026-10-27 release, `v1.3.0` at the 2026-11-01 release, and
-`v1.4.0` at the 2026-11-06 release. `v1` and `v1.5.0` point at the 2026-11-16
-release.
+`v1.4.0` at the 2026-11-06 release. `v1.5.0` points at the 2026-11-16
+release, and `v1` and `v1.6.0` point at the 2026-12-24 release.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-24
 
 ### Added
+
+- Optional `snow` action input (`--snow auto|on|off`, default `auto`). With `auto`, both SVGs get a pure CSS snowfall when the `christmas` palette is painted, including `palette: auto` on 24-26 December (UTC). `on` adds the snowfall with every palette, and `off` never adds it. The flakes fall in three layers with a slight side-to-side drift, come from a fixed seed so repeated runs match, and use no JavaScript. Flakes are `#f4f7fb` on the dark SVG and a cool slate `#9bb6d6` on the light SVG, whose background is near white. The snow is hidden under `prefers-reduced-motion: reduce` (2026-12-24).
 
 - Optional `thanksgiving` value for the `palette` input (`--palette thanksgiving`). Both SVGs use [SchemeColor's Thanksgiving Color Scheme](https://www.schemecolor.com/thanksgiving-color-palette.php) (`#5a391e`, `#b78c55`, `#f9f1d9`, `#808834`, `#b95328`, `#dc6d27`; `#f9f1d9` and `#808834` are dropped). Level 0 stays the neutral empty-cell color from the default graph (`#eff2f5` light, `#151b23` dark). Light levels 1-4 are `#b78c55 #dc6d27 #b95328 #5a391e`. Dark levels 1-4 are `#5a391e #b95328 #dc6d27 #b78c55`. `auto` uses that palette on US Thanksgiving, the fourth Thursday of November (UTC), every year: a November Thursday with a day of 22-28, such as 2026-11-26 and 2027-11-25. The day before and the day after stay on the green graph. That Thursday never shares a day with Halloween, Christmas, New Year, Valentine's Day, Lunar New Year, or Mid-Autumn Festival (2026-12-21).
 

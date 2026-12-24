@@ -41,6 +41,7 @@ from brickfall import (  # noqa: E402
     fetch_calendar,
     palette_cli_help,
     palette_hint,
+    parse_snow,
     pieces_for_calendar,
     render_svg,
     resolve_palette,
@@ -366,6 +367,14 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
         help=palette_cli_help(),
     )
     parser.add_argument(
+        "--snow",
+        default="auto",
+        help=(
+            "auto adds a pure CSS snowfall when the palette is christmas, "
+            "on adds it with every palette, off never adds it. Default: auto."
+        ),
+    )
+    parser.add_argument(
         "--palette-date",
         help=(
             "Pick the auto palette as if the UTC date were this YYYY-MM-DD day, "
@@ -390,6 +399,10 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
         day = today if today is not None else datetime.now(timezone.utc).date()
         palette_day = parse_palette_date(args.palette_date) if args.palette_date is not None else day
         palette = resolve_palette(palette_name, palette_day)
+        try:
+            snow = parse_snow(args.snow)
+        except ValueError as exc:
+            raise InputError(str(exc)) from None
         relative = _relative_paths_required()
         used_out: Path | None = None
         if args.light is not None or args.dark is not None:
@@ -524,7 +537,7 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
 
     for theme, path in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
-        svg = render_svg(calendar, pieces, theme, speed=speed, palette=palette)
+        svg = render_svg(calendar, pieces, theme, speed=speed, palette=palette, snow=snow)
         path.write_text(svg, encoding="utf-8")
         print(f"{path} {len(svg.encode())} bytes")
 

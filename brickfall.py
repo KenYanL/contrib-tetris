@@ -1830,6 +1830,7 @@ def render_svg(
     *,
     speed: float = 1.0,
     palette: str | PaletteTransition = "default",
+    snow: str = "auto",
 ) -> str:
     start_name, end_name = _palette_pair(palette)
     themes = PALETTE_TABLES[start_name]
@@ -1930,7 +1931,7 @@ def render_svg(
     if end_name is not None:
         css += _tone_css(timeline, columns, speed)
     font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
-    return (
+    svg = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'width="{width}" height="{height}" role="img" overflow="hidden">\n'
@@ -1946,6 +1947,131 @@ def render_svg(
         f"{''.join(piece_markup)}\n"
         "</svg>\n"
     )
+    if snow_enabled(snow, palette):
+        svg = add_snow(svg, theme)
+    return svg
+
+
+
+
+# Snow ---------------------------------------------------------------------
+# Pure CSS snowfall for the Christmas SVGs. No JavaScript and no SMIL. The
+# flakes, their sizes, speeds, and delays come from a fixed seed, so the same
+# calendar always gets the same snow. Each flake starts above the top edge
+# with a negative delay, so the first frame already shows snow.
+
+SNOW_MODES = ("auto", "on", "off")
+SNOW_SEED = 2412
+SNOW_COUNTS = (30, 15, 5)
+SNOW_RADII = ((0.4, 0.7), (0.8, 1.15), (1.3, 1.7))
+SNOW_OPACITY = ((0.20, 0.34), (0.28, 0.44), (0.26, 0.40))
+SNOW_DURATIONS = ((7.0, 9.5), (4.8, 6.5), (3.6, 4.8))
+SNOW_SWAY: tuple[tuple[float, float] | None, ...] = (None, (2.0, 4.0), (3.0, 5.0))
+# Near-white flakes on the dark graph. The light graph has a near-white
+# background and empty cells, so it uses a cool slate blue instead.
+SNOW_FILL = {"dark": "#f4f7fb", "light": "#9bb6d6"}
+
+
+def parse_snow(raw: object) -> str:
+    """Return a snow mode, or raise ValueError naming snow."""
+    hint = (
+        "Use auto to add snowfall only with the christmas palette, on to add it "
+        "with every palette, or off to leave it out."
+    )
+    if not isinstance(raw, str) or raw.strip() == "":
+        shown = "empty" if isinstance(raw, str) else repr(raw)
+        raise ValueError(f"snow (--snow) is {shown}, which is not a snow mode. {hint}")
+    value = raw.strip().lower()
+    if value not in SNOW_MODES:
+        raise ValueError(f"snow (--snow) is {raw!r}, which is not a snow mode. {hint}")
+    return value
+
+
+def snow_enabled(snow: str, palette: str | PaletteTransition) -> bool:
+    """Whether an SVG painted with palette gets the snowfall.
+
+    auto adds snow when the christmas palette is painted, including a fade
+    that starts from or ends on christmas.
+    """
+    mode = parse_snow(snow)
+    if mode == "on":
+        return True
+    if mode == "off":
+        return False
+    start_name, end_name = _palette_pair(palette)
+    return "christmas" in (start_name, end_name)
+
+
+def _snow_layer(width: float, height: float, fill: str) -> tuple[str, str, str]:
+    """CSS, clipPath, and the flake group for one snowfall layer."""
+    import random
+
+    rng = random.Random(SNOW_SEED)
+    css = (
+        "#snow .sf{animation-name:snow-fall;animation-timing-function:linear;"
+        "animation-iteration-count:infinite}"
+        "#snow .sw{animation-name:snow-sway;animation-timing-function:ease-in-out;"
+        "animation-iteration-count:infinite;animation-direction:alternate}"
+        "@keyframes snow-fall{from{transform:translateY(0)}"
+        f"to{{transform:translateY({height + 12:.2f}px)}}}}"
+        "@keyframes snow-sway{from{transform:translateX(calc(-1 * var(--a)))}"
+        "to{transform:translateX(var(--a))}}"
+        "@media (prefers-reduced-motion:reduce){#snow{display:none}}"
+    )
+    clip = (
+        f'<clipPath id="snow-clip"><rect x="0" y="0" width="{width:g}" height="{height:g}"/></clipPath>'
+    )
+    flakes: list[str] = []
+    for layer, count in enumerate(SNOW_COUNTS):
+        for _ in range(count):
+            x = rng.uniform(2, width - 2)
+            radius = rng.uniform(*SNOW_RADII[layer])
+            opacity = rng.uniform(*SNOW_OPACITY[layer])
+            duration = rng.uniform(*SNOW_DURATIONS[layer])
+            delay = -rng.uniform(0, duration)
+            circle = (
+                f'<circle cx="{x:.1f}" cy="-6" r="{radius:.2f}" fill="{fill}" '
+                f'opacity="{opacity:.2f}"'
+            )
+            sway = SNOW_SWAY[layer]
+            amplitude = rng.uniform(*sway) if sway else 0.0
+            if amplitude > 0.05:
+                sway_duration = rng.uniform(2.2, 4.2)
+                sway_delay = -rng.uniform(0, sway_duration)
+                circle += (
+                    f' class="sw" style="--a:{amplitude:.1f}px;'
+                    f'animation-duration:{sway_duration:.2f}s;animation-delay:{sway_delay:.2f}s"'
+                )
+            circle += "/>"
+            flakes.append(
+                f'<g class="sf" style="animation-duration:{duration:.2f}s;'
+                f'animation-delay:{delay:.2f}s">{circle}</g>'
+            )
+    group = (
+        '<g id="snow" clip-path="url(#snow-clip)" pointer-events="none" aria-hidden="true">'
+        + "".join(flakes)
+        + "</g>"
+    )
+    return f"<style>{css}</style>", clip, group
+
+
+def add_snow(svg: str, theme: str) -> str:
+    """Return svg with the snowfall layer added just before the closing svg tag."""
+    marker = 'viewBox="0 0 '
+    start = svg.find(marker)
+    if start < 0:
+        raise ValueError("the SVG has no viewBox to size the snowfall")
+    start += len(marker)
+    parts = svg[start : svg.index('"', start)].split()
+    width, height = float(parts[0]), float(parts[1])
+    style, clip, group = _snow_layer(width, height, SNOW_FILL[theme])
+    if "</defs>" in svg:
+        svg = svg.replace("</defs>", clip + "</defs>", 1)
+        leading = ""
+    else:
+        leading = "<defs>" + clip + "</defs>\n"
+    index = svg.rfind("</svg>")
+    return svg[:index] + leading + style + "\n" + group + "\n" + svg[index:]
 
 
 def _xml(text: str) -> str:
