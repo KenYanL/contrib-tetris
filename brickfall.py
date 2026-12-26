@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Callable, Iterable, Iterator, Sequence
 
 
@@ -160,8 +161,8 @@ LUNAR_NEW_YEAR_DATES: tuple[date, ...] = (
     date(2034, 2, 19),
     date(2035, 2, 8),
 )
-# Christmas covers three UTC days (24-26 December). Lunar New Year uses
-# that same length: the tabulated day and the two UTC days after it.
+# Christmas covers two days (24-25 December). Lunar New Year uses
+# three days: the tabulated day and the two UTC days after it.
 # The earliest tabulated day is 23 January, so the window never includes
 # 1 January and does not overlap ``newyear``. If a day in the window is
 # also a Western holiday, such as 14 February 2029 (Valentine's Day),
@@ -219,8 +220,8 @@ MIDAUTUMN_DATES: tuple[date, ...] = (
     date(2034, 9, 27),
     date(2035, 9, 16),
 )
-# Christmas covers three UTC days (24-26 December). Mid-Autumn uses
-# that same length as Lunar New Year: the tabulated day and the two
+# Christmas covers two days (24-25 December). Mid-Autumn uses
+# the same length as Lunar New Year: the tabulated day and the two
 # UTC days after it.
 MIDAUTUMN_SPAN_DAYS = 3
 
@@ -316,7 +317,7 @@ def _holiday_window(
     """Each anchor date plus the following UTC days, ``days`` long in all.
 
     ``days`` includes the anchor. A span of 3 is the anchor and the next
-    two UTC days, the same length as 24-26 December. ``skip`` is UTC
+    two UTC days. ``skip`` is UTC
     (month, day) pairs left out of the window, so a moving holiday does
     not take a day that already belongs to a repeating palette.
     """
@@ -351,7 +352,7 @@ PALETTE_CATALOG: tuple[tuple[str, PaletteSpec], ...] = (
         PaletteSpec(
             CHRISTMAS_PALETTES,
             "Coolors' popular Christmas palette",
-            ((12, 24), (12, 25), (12, 26)),
+            ((12, 24), (12, 25)),
         ),
     ),
     (
@@ -736,6 +737,46 @@ LEVEL_NAMES = {
 }
 
 
+DEFAULT_TIMEZONE = "UTC"
+
+
+def load_timezone(name: object, label: str = "timezone") -> ZoneInfo:
+    """Return the ``ZoneInfo`` for an IANA timezone name such as ``America/Chicago``.
+
+    Surrounding whitespace is ignored. An empty value, a non-string, or a
+    name the timezone database does not know raises ``ValueError`` with a
+    message that names ``label`` and shows an example.
+    """
+    hint = "Use an IANA timezone name such as UTC or America/Chicago."
+    if not isinstance(name, str) or name.strip() == "":
+        shown = "empty" if isinstance(name, str) else repr(name)
+        raise ValueError(f"{label} is {shown}. {hint}")
+    cleaned = name.strip()
+    try:
+        return ZoneInfo(cleaned)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise ValueError(f"{label} is {name!r}, which is not a known IANA timezone. {hint}") from None
+
+
+def today_in_timezone(
+    name: object = DEFAULT_TIMEZONE,
+    *,
+    now: datetime | None = None,
+    label: str = "timezone",
+) -> date:
+    """Return the calendar day of ``now`` (default: the current instant) in timezone ``name``.
+
+    ``palette: auto`` uses this day, so ``UTC`` (the default) keeps the
+    previous behavior and ``America/Chicago`` follows the Chicago date.
+    A naive ``now`` is read as UTC. An invalid timezone raises ``ValueError``.
+    """
+    zone = load_timezone(name, label)
+    moment = datetime.now(timezone.utc) if now is None else now
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(zone).date()
+
+
 def resolve_palette(name: str, today: date) -> str | PaletteTransition:
     """Return the concrete palette, or a fade, for ``name`` on ``today``.
 
@@ -744,7 +785,7 @@ def resolve_palette(name: str, today: date) -> str | PaletteTransition:
     are returned as given. A name
     such as ``lunarnewyear>valentine`` becomes a ``PaletteTransition``.
     ``auto`` follows ``PALETTE_CATALOG``: halloween on 31 October,
-    christmas on 24-26 December, newyear on 1 January, valentine on 14
+    christmas on 24-25 December, newyear on 1 January, valentine on 14
     February, lunarnewyear on each tabulated Lunar New Year date
     plus the next two UTC days (2026-2035), and midautumn on each
     tabulated Mid-Autumn Festival date plus the next two UTC days
@@ -756,7 +797,8 @@ def resolve_palette(name: str, today: date) -> str | PaletteTransition:
     31 December, 2 January, and a Lunar New Year or Mid-Autumn Festival
     in a year the table does not list. ``today`` is
     the calendar day to test. This does not read the clock; pass the
-    current UTC date when the caller means now.
+    current UTC date when the caller means now. ``today_in_timezone``
+    returns that day for a chosen IANA timezone.
     """
     if ">" in name:
         start, end = name.split(">", 1)

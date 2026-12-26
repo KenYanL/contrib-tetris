@@ -68,7 +68,7 @@ inputs:
       palette (https://colorswall.com/palette/85955).
       thanksgiving uses SchemeColor's Thanksgiving Color Scheme
       (https://www.schemecolor.com/thanksgiving-color-palette.php).
-      auto uses halloween on 31 October (UTC), christmas on 24-26 December (UTC),
+      auto uses halloween on 31 October (UTC), christmas on 24-25 December (in the timezone input, UTC by default),
       newyear on 1 January (UTC), valentine on 14 February (UTC),
       lunarnewyear on the Lunar New Year date plus the next two UTC days in
       2026-2035 (17-19 February 2026, 6-8 February 2027, 26-28 January 2028,
@@ -94,12 +94,20 @@ inputs:
     description: >-
       Pure CSS snowfall on both SVGs. auto (the default) adds falling snow only
       when the christmas palette is painted, including palette auto on
-      24-26 December (UTC). on adds the snowfall with every palette. off never
+      24-25 December. on adds the snowfall with every palette. off never
       adds it. The flakes are #f4f7fb on the dark SVG and #9bb6d6 on the light
       SVG. The snow is hidden when the viewer asks for reduced motion.
       An empty value is rejected.
     required: false
     default: "auto"
+  timezone:
+    description: >-
+      IANA timezone name whose calendar day palette auto follows, for example
+      America/Chicago. Default UTC, which keeps the previous behavior. Only the
+      holiday day changes; the contribution calendar is still read as usual.
+      An unknown or empty value is rejected.
+    required: false
+    default: "UTC"
 
 outputs:
   svg_light_path:
@@ -125,6 +133,7 @@ runs:
         TETRIS_SPEED: ${{ inputs.speed }}
         TETRIS_PALETTE: ${{ inputs.palette }}
         TETRIS_SNOW: ${{ inputs.snow }}
+        TETRIS_TIMEZONE: ${{ inputs.timezone }}
         # generate.py keeps SVG paths inside the workspace when this is 1.
         TETRIS_REQUIRE_RELATIVE: "1"
       run: |
@@ -147,6 +156,7 @@ runs:
           --speed "${TETRIS_SPEED-1.0}"
           --palette "${TETRIS_PALETTE-default}"
           --snow "${TETRIS_SNOW-auto}"
+          --timezone "${TETRIS_TIMEZONE-UTC}"
         )
         if [ -n "$input" ]; then
           # calendar_json is set: read that file; token is unused.

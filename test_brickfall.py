@@ -12,7 +12,7 @@ import tempfile
 import unittest
 import urllib.error
 import xml.dom.minidom
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -29,6 +29,9 @@ from generate import (  # noqa: E402
     validate_output_path,
 )
 from brickfall import (  # noqa: E402
+    DEFAULT_TIMEZONE,
+    load_timezone,
+    today_in_timezone,
     AUTO_HOLIDAYS,
     CHRISTMAS_PALETTES,
     HALLOWEEN_PALETTES,
@@ -1639,7 +1642,7 @@ class PaletteTests(unittest.TestCase):
             "Chinese gold and red palette, midautumn for ColorsWall's "
             "mooncake egg yolk palette, thanksgiving for SchemeColor's "
             "Thanksgiving Color Scheme, or auto to use halloween "
-            "on 31 October (UTC), christmas on 24-26 December (UTC), newyear on "
+            "on 31 October (UTC), christmas on 24-25 December (UTC), newyear on "
             "1 January (UTC), valentine on 14 February (UTC), lunarnewyear on "
             + lunar_days
             + " (UTC), midautumn on "
@@ -1674,7 +1677,7 @@ class PaletteTests(unittest.TestCase):
             self.assertIn("lunarnewyear", message)
             self.assertIn("midautumn", message)
             self.assertIn("31 October", message)
-            self.assertIn("24-26 December", message)
+            self.assertIn("24-25 December", message)
             self.assertIn("1 January", message)
             self.assertIn("14 February", message)
             self.assertIn("17-19 February 2026", message)
@@ -1692,11 +1695,12 @@ class PaletteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve_palette("green", date(2026, 10, 31))
 
-    def test_auto_palette_is_christmas_on_december_24_through_26(self) -> None:
+    def test_auto_palette_is_christmas_on_december_24_and_25(self) -> None:
         for year in (2020, 2024, 2026, 2028):
-            for day in (24, 25, 26):
+            for day in (24, 25):
                 self.assertEqual(resolve_palette("auto", date(year, 12, day)), "christmas")
             self.assertEqual(resolve_palette("auto", date(year, 12, 23)), "default")
+            self.assertEqual(resolve_palette("auto", date(year, 12, 26)), "default")
             self.assertEqual(resolve_palette("auto", date(year, 12, 27)), "default")
             self.assertEqual(resolve_palette("auto", date(year, 10, 31)), "halloween")
         self.assertEqual(resolve_palette("christmas", date(2026, 12, 23)), "christmas")
@@ -1706,14 +1710,15 @@ class PaletteTests(unittest.TestCase):
     def test_auto_palette_is_newyear_only_on_january_1(self) -> None:
         """1 January is newyear. 31 December and 2 January stay the green graph.
 
-        Christmas stays 24-26 December. Forcing ``newyear`` does not follow the date.
+        Christmas stays 24-25 December. Forcing ``newyear`` does not follow the date.
         """
         for year in (2020, 2024, 2026, 2028):
             self.assertEqual(resolve_palette("auto", date(year, 1, 1)), "newyear")
             self.assertEqual(resolve_palette("auto", date(year, 1, 2)), "default")
             self.assertEqual(resolve_palette("auto", date(year, 12, 31)), "default")
-            for day in (24, 25, 26):
+            for day in (24, 25):
                 self.assertEqual(resolve_palette("auto", date(year, 12, day)), "christmas")
+            self.assertEqual(resolve_palette("auto", date(year, 12, 26)), "default")
             self.assertEqual(resolve_palette("auto", date(year, 12, 27)), "default")
         self.assertEqual(resolve_palette("newyear", date(2026, 1, 2)), "newyear")
         self.assertEqual(resolve_palette("newyear", date(2026, 12, 31)), "newyear")
@@ -1900,7 +1905,7 @@ class PaletteTests(unittest.TestCase):
     def test_auto_palette_follows_the_catalog_across_the_year(self) -> None:
         """Every UTC day of a common year and a leap year matches the catalog.
 
-        31 October is halloween. 24-26 December is christmas. 1 January is
+        31 October is halloween. 24-25 December is christmas. 1 January is
         newyear. 14 February is valentine, except a year when it also
         falls in the Lunar New Year window. 2023 and 2024 are outside
         the Lunar New Year and Mid-Autumn tables, so 31 December, 2
@@ -1913,7 +1918,7 @@ class PaletteTests(unittest.TestCase):
             [
                 ("default", (), ()),
                 ("halloween", ((10, 31),), ()),
-                ("christmas", ((12, 24), (12, 25), (12, 26)), ()),
+                ("christmas", ((12, 24), (12, 25)), ()),
                 ("newyear", ((1, 1),), ()),
                 ("valentine", (VALENTINE_DAY,), ()),
                 ("lunarnewyear", (), lunar_dates),
@@ -1939,7 +1944,7 @@ class PaletteTests(unittest.TestCase):
             AUTO_HOLIDAYS,
             (
                 ("halloween", ((10, 31),), ()),
-                ("christmas", ((12, 24), (12, 25), (12, 26)), ()),
+                ("christmas", ((12, 24), (12, 25)), ()),
                 ("newyear", ((1, 1),), ()),
                 ("valentine", (VALENTINE_DAY,), ()),
                 ("lunarnewyear", (), lunar_dates),
@@ -1955,7 +1960,7 @@ class PaletteTests(unittest.TestCase):
         self.assertIs(PALETTE_TABLES["midautumn"], MIDAUTUMN_PALETTES)
         self.assertIs(PALETTE_TABLES["thanksgiving"], THANKSGIVING_PALETTES)
         self.assertEqual(format_auto_days(((10, 31),)), "31 October")
-        self.assertEqual(format_auto_days(((12, 26), (12, 24), (12, 25))), "24-26 December")
+        self.assertEqual(format_auto_days(((12, 25), (12, 24))), "24-25 December")
         self.assertEqual(
             format_auto_days(((12, 24), (12, 26))),
             "24 December and 26 December",
@@ -2583,7 +2588,7 @@ class PaletteTests(unittest.TestCase):
             self.assertNotIn('fill="#56d364"', dark)
             action = (ROOT / "action.yml").read_text(encoding="utf-8")
             self.assertIn("christmas", action)
-            self.assertIn("24-26 December", action)
+            self.assertIn("24-25 December", action)
 
     def test_cli_palette_flag_selects_newyear(self) -> None:
         import json
@@ -2988,9 +2993,11 @@ class PaletteTests(unittest.TestCase):
             self.assertEqual(omitted, ordinary_day)
             self.assertTrue(is_christmas(christmas_eve))
             self.assertTrue(is_christmas(christmas_day))
-            self.assertTrue(is_christmas(boxing_day))
+            # 26 December is outside the Christmas window, so auto is the green graph.
+            self.assertTrue(is_green(boxing_day))
+            self.assertFalse(is_christmas(boxing_day))
             self.assertEqual(christmas_eve, christmas_day)
-            self.assertEqual(christmas_day, boxing_day)
+            self.assertEqual(boxing_day, ordinary_day)
             self.assertEqual(forced_christmas, christmas_day)
             self.assertTrue(is_green(before_christmas))
             self.assertTrue(is_green(after_christmas))
@@ -3090,7 +3097,7 @@ class PaletteTests(unittest.TestCase):
                 self.assertIn("valentine", proc.stderr)
                 self.assertIn("lunarnewyear", proc.stderr)
                 self.assertIn("31 October", proc.stderr)
-                self.assertIn("24-26 December", proc.stderr)
+                self.assertIn("24-25 December", proc.stderr)
                 self.assertIn("1 January", proc.stderr)
                 self.assertIn("14 February", proc.stderr)
                 self.assertIn("17-19 February 2026", proc.stderr)
@@ -3609,6 +3616,179 @@ def _tiny_calendar() -> Calendar:
             total_days += 1
         weeks.append(tuple(column))
     return Calendar("tester", start, weeks[-1][-1].date, tuple(weeks))
+
+
+class TimezonePaletteTests(unittest.TestCase):
+    """Optional IANA timezone for the day ``palette: auto`` follows."""
+
+    @staticmethod
+    def _utc(text: str) -> datetime:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+    def _auto_at(self, moment: str, tz: str | None) -> tuple[str, date]:
+        day = today_in_timezone(now=self._utc(moment)) if tz is None else today_in_timezone(tz, now=self._utc(moment))
+        resolved = resolve_palette("auto", day)
+        assert isinstance(resolved, str)
+        return resolved, day
+
+    def test_default_timezone_is_utc(self) -> None:
+        self.assertEqual(DEFAULT_TIMEZONE, "UTC")
+        for moment in (
+            "2026-12-24T03:00:00Z",
+            "2026-12-26T03:00:00Z",
+            "2026-12-27T03:00:00Z",
+            "2027-01-01T03:00:00Z",
+            "2026-06-15T12:00:00Z",
+        ):
+            instant = self._utc(moment)
+            self.assertEqual(today_in_timezone(now=instant), instant.date())
+            self.assertEqual(today_in_timezone("UTC", now=instant), instant.date())
+        self.assertEqual(self._auto_at("2026-12-24T03:00:00Z", None), ("christmas", date(2026, 12, 24)))
+        self.assertEqual(self._auto_at("2026-12-27T03:00:00Z", None), ("default", date(2026, 12, 27)))
+
+    def test_chicago_christmas_eve_starts_at_chicago_midnight(self) -> None:
+        # 2026-12-24 03:00 UTC is 2026-12-23 21:00 CST.
+        self.assertEqual(self._auto_at("2026-12-24T03:00:00Z", "UTC"), ("christmas", date(2026, 12, 24)))
+        self.assertEqual(
+            self._auto_at("2026-12-24T03:00:00Z", "America/Chicago"),
+            ("default", date(2026, 12, 23)),
+        )
+        # Chicago midnight on 24 December is 06:00 UTC in winter.
+        self.assertEqual(
+            self._auto_at("2026-12-24T05:59:00Z", "America/Chicago"),
+            ("default", date(2026, 12, 23)),
+        )
+        self.assertEqual(
+            self._auto_at("2026-12-24T06:00:00Z", "America/Chicago"),
+            ("christmas", date(2026, 12, 24)),
+        )
+
+    def test_chicago_christmas_ends_after_december_25(self) -> None:
+        # 25 December in both zones.
+        self.assertEqual(
+            self._auto_at("2026-12-26T03:00:00Z", "America/Chicago"),
+            ("christmas", date(2026, 12, 25)),
+        )
+        # 2026-12-26 06:00 UTC is Chicago midnight at the start of 26 December.
+        self.assertEqual(
+            self._auto_at("2026-12-26T05:59:00Z", "America/Chicago"),
+            ("christmas", date(2026, 12, 25)),
+        )
+        self.assertEqual(
+            self._auto_at("2026-12-26T06:00:00Z", "America/Chicago"),
+            ("default", date(2026, 12, 26)),
+        )
+        # 2026-12-27 03:00 UTC is 2026-12-26 21:00 CST, so still default.
+        self.assertEqual(self._auto_at("2026-12-27T03:00:00Z", "UTC"), ("default", date(2026, 12, 27)))
+        self.assertEqual(
+            self._auto_at("2026-12-27T03:00:00Z", "America/Chicago"),
+            ("default", date(2026, 12, 26)),
+        )
+
+    def test_chicago_new_year_starts_at_chicago_midnight(self) -> None:
+        # 2027-01-01 03:00 UTC is 2026-12-31 21:00 CST.
+        self.assertEqual(self._auto_at("2027-01-01T03:00:00Z", "UTC"), ("newyear", date(2027, 1, 1)))
+        self.assertEqual(
+            self._auto_at("2027-01-01T03:00:00Z", "America/Chicago"),
+            ("default", date(2026, 12, 31)),
+        )
+        self.assertEqual(
+            self._auto_at("2027-01-01T06:00:00Z", "America/Chicago"),
+            ("newyear", date(2027, 1, 1)),
+        )
+
+    def test_chicago_daylight_time_boundary(self) -> None:
+        # In July Chicago is UTC-5, so the local day changes at 05:00 UTC.
+        self.assertEqual(today_in_timezone("America/Chicago", now=self._utc("2026-07-02T04:59:00Z")), date(2026, 7, 1))
+        self.assertEqual(today_in_timezone("America/Chicago", now=self._utc("2026-07-02T05:00:00Z")), date(2026, 7, 2))
+
+    def test_naive_now_is_read_as_utc(self) -> None:
+        self.assertEqual(
+            today_in_timezone("America/Chicago", now=datetime(2026, 12, 24, 3, 0)),
+            date(2026, 12, 23),
+        )
+
+    def test_timezone_name_is_validated(self) -> None:
+        self.assertEqual(str(load_timezone(" America/Chicago ")), "America/Chicago")
+        for bad in ("Mars/Base", "America/Chcago", "Not A Zone", "../etc/passwd", "/usr/share/zoneinfo/UTC"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError) as caught:
+                load_timezone(bad)
+            message = str(caught.exception)
+            self.assertIn("timezone", message)
+            self.assertIn(repr(bad), message)
+            self.assertIn("America/Chicago", message)
+        for empty in ("", "   ", None, 5):
+            with self.subTest(empty=empty), self.assertRaises(ValueError) as caught:
+                today_in_timezone(empty)
+            self.assertIn("timezone", str(caught.exception))
+
+    def _cli(self, tmp: str, *extra: str, today: date | None = None) -> tuple[int, str, str]:
+        argv = [
+            "--input",
+            str(ROOT / "sample" / "contributions.json"),
+            "--out",
+            str(Path(tmp) / "out"),
+            "--palette",
+            "auto",
+            "--print-stats",
+            *extra,
+        ]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = generate.main(argv, today=today)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_cli_timezone_flag_changes_the_auto_day(self) -> None:
+        cases = (
+            ("2026-12-24T03:00:00Z", [], "palette_date=2026-12-24", "resolved=christmas"),
+            ("2026-12-24T03:00:00Z", ["--timezone", "UTC"], "palette_date=2026-12-24", "resolved=christmas"),
+            ("2026-12-24T03:00:00Z", ["--timezone", "America/Chicago"], "palette_date=2026-12-23", "resolved=default"),
+            ("2026-12-26T03:00:00Z", ["--timezone", "America/Chicago"], "palette_date=2026-12-25", "resolved=christmas"),
+            ("2026-12-26T06:00:00Z", ["--timezone", "America/Chicago"], "palette_date=2026-12-26", "resolved=default"),
+            ("2026-12-26T06:00:00Z", [], "palette_date=2026-12-26", "resolved=default"),
+            ("2027-01-01T03:00:00Z", ["--timezone", "America/Chicago"], "palette_date=2026-12-31", "resolved=default"),
+            ("2027-01-01T03:00:00Z", [], "palette_date=2027-01-01", "resolved=newyear"),
+        )
+        for moment, extra, day_text, resolved_text in cases:
+            with self.subTest(moment=moment, extra=extra), tempfile.TemporaryDirectory() as tmp:
+                with patch("brickfall.datetime", wraps=datetime) as clock:
+                    clock.now.return_value = self._utc(moment)
+                    code, out, err = self._cli(tmp, *extra)
+                self.assertEqual(code, 0, err)
+                self.assertIn(day_text, out)
+                self.assertIn(resolved_text, out)
+
+    def test_cli_palette_date_is_not_shifted_by_timezone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self._cli(tmp, "--timezone", "America/Chicago", "--palette-date", "2026-12-25")
+        self.assertEqual(code, 0, err)
+        self.assertIn("palette_date=2026-12-25", out)
+        self.assertIn("resolved=christmas", out)
+
+    def test_cli_explicit_today_is_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self._cli(tmp, "--timezone", "Pacific/Kiritimati", today=date(2026, 12, 25))
+        self.assertEqual(code, 0, err)
+        self.assertIn("palette_date=2026-12-25", out)
+
+    def test_cli_rejects_invalid_timezone(self) -> None:
+        for bad in ("Mars/Base", ""):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as tmp:
+                code, _out, err = self._cli(tmp, "--timezone", bad)
+                self.assertEqual(code, 1)
+                self.assertIn("timezone (--timezone)", err)
+                self.assertIn("America/Chicago", err)
+                self.assertNotIn("Traceback", err)
+                self.assertFalse((Path(tmp) / "out" / "tetris-contrib.svg").exists())
+
+    def test_action_yml_passes_timezone(self) -> None:
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        self.assertIn("\n  timezone:\n", action)
+        self.assertIn("America/Chicago", action)
+        self.assertIn("TETRIS_TIMEZONE: ${{ inputs.timezone }}", action)
+        self.assertIn('--timezone "${TETRIS_TIMEZONE-UTC}"', action)
+        block = action.split("\n  timezone:\n", 1)[1].split("\noutputs:", 1)[0]
+        self.assertIn('default: "UTC"', block)
 
 
 if __name__ == "__main__":
