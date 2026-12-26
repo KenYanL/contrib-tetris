@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Dates are the commit dates. `v1.1.0` points at the 2026-10-21 commit and
 `v1.2.0` at the 2026-10-27 release, `v1.3.0` at the 2026-11-01 release, and
 `v1.4.0` at the 2026-11-06 release. `v1.5.0` points at the 2026-11-16
-release, and `v1` and `v1.6.0` point at the 2026-12-24 release.
+release, and `v1.6.0` points at the 2026-12-24 release.
 
-## [Unreleased]
+## [1.6.1] - 2026-12-26
 
 ### Added
 
