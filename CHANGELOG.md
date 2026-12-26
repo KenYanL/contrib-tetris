@@ -8,6 +8,16 @@ Dates are the commit dates. `v1.1.0` points at the 2026-10-21 commit and
 `v1.4.0` at the 2026-11-06 release. `v1.5.0` points at the 2026-11-16
 release, and `v1` and `v1.6.0` point at the 2026-12-24 release.
 
+## [Unreleased]
+
+### Added
+
+- Optional `timezone` action input (`--timezone`, default `UTC`). `palette: auto` picks the holiday from today's date in that IANA timezone, for example `America/Chicago`, so the holiday changes at local midnight instead of midnight UTC. The default `UTC` keeps the previous behavior. `--palette-date` is still used as written. An unknown or empty timezone name fails before any SVG is written.
+
+### Changed
+
+- `palette: auto` now uses the Christmas palette on 24-25 December instead of 24-26 December. 26 December is the default green graph again, and the snowfall that follows the `christmas` palette ends with it.
+
 ## [1.6.0] - 2026-12-24
 
 ### Added

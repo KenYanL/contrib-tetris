@@ -42,6 +42,7 @@ from brickfall import (  # noqa: E402
     palette_cli_help,
     palette_hint,
     parse_snow,
+    today_in_timezone,
     pieces_for_calendar,
     render_svg,
     resolve_palette,
@@ -138,11 +139,12 @@ def parse_speed(raw: object) -> float:
 
 
 def parse_palette_date(raw: object) -> date:
-    """Return the UTC day ``auto`` should pick colors for, or raise InputError.
+    """Return the calendar day ``auto`` should pick colors for, or raise InputError.
 
     Only ``YYYY-MM-DD`` is accepted, so a holiday can be previewed on any day.
+    The day is used as written; ``--timezone`` does not shift it.
     """
-    hint = "Use a UTC calendar day written YYYY-MM-DD, for example 2029-02-14."
+    hint = "Use a calendar day written YYYY-MM-DD, for example 2029-02-14."
     if not isinstance(raw, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw.strip()):
         raise InputError(f"--palette-date is {raw!r}, which is not a YYYY-MM-DD date. {hint}")
     try:
@@ -377,9 +379,18 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
     parser.add_argument(
         "--palette-date",
         help=(
-            "Pick the auto palette as if the UTC date were this YYYY-MM-DD day, "
+            "Pick the auto palette as if the date were this YYYY-MM-DD day, "
             "for example 2029-02-14 to preview the Lunar New Year to Valentine fade. "
             "Only the colors change; the calendar is still read or fetched as usual"
+        ),
+    )
+    parser.add_argument(
+        "--timezone",
+        default="UTC",
+        help=(
+            "IANA timezone whose calendar day palette auto follows, "
+            "for example America/Chicago. Default: UTC. "
+            "--palette-date, when set, is used as written instead"
         ),
     )
     parser.add_argument(
@@ -397,7 +408,16 @@ def main(argv: list[str] | None = None, *, today: date | None = None) -> int:
         speed = parse_speed(args.speed)
         palette_name = parse_palette(args.palette)
         day = today if today is not None else datetime.now(timezone.utc).date()
-        palette_day = parse_palette_date(args.palette_date) if args.palette_date is not None else day
+        try:
+            # Only the auto palette day follows the timezone. The calendar
+            # window above stays on the UTC day, as before.
+            zone_day = today_in_timezone(args.timezone, label="timezone (--timezone)")
+            if today is not None:
+                # An explicit ``today`` (tests and callers) is the palette day as given.
+                zone_day = today
+        except ValueError as exc:
+            raise InputError(str(exc)) from None
+        palette_day = parse_palette_date(args.palette_date) if args.palette_date is not None else zone_day
         palette = resolve_palette(palette_name, palette_day)
         try:
             snow = parse_snow(args.snow)
