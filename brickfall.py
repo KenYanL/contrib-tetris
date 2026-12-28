@@ -292,7 +292,7 @@ class PaletteSpec:
     Chinese traditional festival, ``western`` for a Western holiday, or
     ``none`` for the default green graph. When a Chinese date and a
     Western date coincide, ``auto`` fades from the Chinese palette to
-    the Western one. ``auto_rule`` is a test on the UTC date for a
+    the Western one. ``auto_rule`` is a test on the palette day for a
     holiday fixed by a weekday rule instead of a date, such as US
     Thanksgiving on the fourth Thursday of November. ``auto_rule_text``
     names that rule in the help and error text, for example ``the
@@ -336,7 +336,7 @@ def _holiday_window(
 # Concrete palettes in the order ``auto`` checks them. ``default`` is first
 # and is the fallback, so it lists no days. To add a holiday, append one
 # entry with its light and dark scales, the phrase for the error text, and
-# either the UTC month-days it covers every year, the UTC dates for a
+# either the month-days it covers every year, the dates for a
 # holiday that moves, or a weekday rule such as the fourth Thursday of
 # November. A Chinese festival and a Western holiday may share
 # a calendar day; ``auto`` then fades from the Chinese palette to the
@@ -600,7 +600,7 @@ def _join_phrases(parts: Sequence[str]) -> str:
 
 
 def format_auto_days(days: Sequence[tuple[int, int]]) -> str:
-    """Collapse UTC month-days into a phrase such as ``31 October`` or ``24-26 December``.
+    """Collapse month-days into a phrase such as ``31 October`` or ``24-25 December``.
 
     Consecutive days in one month become a range. Separate runs are joined
     with ``and``.
@@ -657,12 +657,16 @@ def format_auto_dates(dates: Sequence[date]) -> str:
     return _join_phrases(parts)
 
 
+# Appended to the palette help and error text: every auto day, fixed or
+# tabulated, is read in the --timezone / timezone input.
+AUTO_TIMEZONE_HELP = " Each auto day is the calendar day in the timezone (UTC by default)."
+
 def _fade_help() -> str:
     """Sentence describing Chinese-to-Western fades, or empty if none exist."""
     if not AUTO_TRANSITIONS_DAYS and not AUTO_TRANSITIONS_DATES:
         return ""
     return (
-        " When a Chinese traditional festival and a Western holiday share a UTC day, "
+        " When a Chinese traditional festival and a Western holiday share a day, "
         "auto starts on the Chinese palette and fades into the Western palette. "
         "A value such as lunarnewyear>valentine paints that fade on any day."
     )
@@ -678,13 +682,14 @@ def palette_hint() -> str:
     auto_parts: list[str] = []
     for name, spec in PALETTE_CATALOG:
         if spec.auto_days:
-            auto_parts.append(f"{name} on {format_auto_days(spec.auto_days)} (UTC)")
+            auto_parts.append(f"{name} on {format_auto_days(spec.auto_days)}")
         if spec.auto_dates:
-            auto_parts.append(f"{name} on {format_auto_dates(spec.auto_dates)} (UTC)")
+            auto_parts.append(f"{name} on {format_auto_dates(spec.auto_dates)}")
         if spec.auto_rule is not None:
-            auto_parts.append(f"{name} on {spec.auto_rule_text} (UTC)")
+            auto_parts.append(f"{name} on {spec.auto_rule_text}")
     return (
         f"Use {named}, or auto to use {', '.join(auto_parts)}, and default every other day."
+        + AUTO_TIMEZONE_HELP
         + _fade_help()
     )
 
@@ -706,18 +711,19 @@ def palette_cli_help() -> str:
     outside_parts: list[str] = []
     for name, spec in PALETTE_CATALOG:
         if spec.auto_days:
-            auto_parts.append(f"{name} on {format_auto_days(spec.auto_days)} (UTC)")
+            auto_parts.append(f"{name} on {format_auto_days(spec.auto_days)}")
         if spec.auto_dates:
-            auto_parts.append(f"{name} on {format_auto_dates(spec.auto_dates)} (UTC)")
+            auto_parts.append(f"{name} on {format_auto_dates(spec.auto_dates)}")
             years = [when.year for when in spec.auto_dates]
             outside_parts.append(
                 f"A year outside {min(years)}-{max(years)} stays on default for {name}"
             )
         if spec.auto_rule is not None:
-            auto_parts.append(f"{name} on {spec.auto_rule_text} (UTC)")
+            auto_parts.append(f"{name} on {spec.auto_rule_text}")
     if auto_parts:
         parts.append(
             f"auto uses {', '.join(auto_parts)}, and default every other day."
+            + AUTO_TIMEZONE_HELP
         )
     else:
         parts.append("auto uses default every day.")

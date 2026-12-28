@@ -8,6 +8,12 @@ Dates are the commit dates. `v1.1.0` points at the 2026-10-21 commit and
 `v1.4.0` at the 2026-11-06 release. `v1.5.0` points at the 2026-11-16
 release, and `v1.6.0` points at the 2026-12-24 release.
 
+## [Unreleased]
+
+### Fixed
+
+- The README, the `palette` input description in `action.yml`, and the `--palette` help and error text no longer say "(UTC)" after each `auto` holiday. Since 1.6.1 every `auto` day, including the Lunar New Year and Mid-Autumn tables and US Thanksgiving, is the calendar day in the `timezone` input (UTC by default), and the docs now say so once. A new test fails if "(UTC)" or "UTC day" comes back in those four places (2026-12-28).
+
 ## [1.6.1] - 2026-12-26
 
 ### Added
