@@ -1624,7 +1624,7 @@ class PaletteTests(unittest.TestCase):
             "19-21 February 2034, and 8-10 February 2035"
         )
         fade_help = (
-            " When a Chinese traditional festival and a Western holiday share a UTC day, "
+            " When a Chinese traditional festival and a Western holiday share a day, "
             "auto starts on the Chinese palette and fades into the Western palette. "
             "A value such as lunarnewyear>valentine paints that fade on any day."
         )
@@ -1642,14 +1642,15 @@ class PaletteTests(unittest.TestCase):
             "Chinese gold and red palette, midautumn for ColorsWall's "
             "mooncake egg yolk palette, thanksgiving for SchemeColor's "
             "Thanksgiving Color Scheme, or auto to use halloween "
-            "on 31 October (UTC), christmas on 24-25 December (UTC), newyear on "
-            "1 January (UTC), valentine on 14 February (UTC), lunarnewyear on "
+            "on 31 October, christmas on 24-25 December, newyear on "
+            "1 January, valentine on 14 February, lunarnewyear on "
             + lunar_days
-            + " (UTC), midautumn on "
+            + ", midautumn on "
             + midautumn_days
-            + " (UTC), thanksgiving on "
+            + ", thanksgiving on "
             + THANKSGIVING_RULE_TEXT
-            + " (UTC), and default every other day."
+            + ", and default every other day."
+            + " Each auto day is the calendar day in the timezone (UTC by default)."
             + fade_help
         )
         self.assertEqual(palette_hint(), hint)
@@ -2155,6 +2156,28 @@ class PaletteTests(unittest.TestCase):
             self.assertIn(f"`{name}`", row, f"README Inputs palette row misses {name}")
             self.assertRegex(action_palette, rf"\b{name}\b", f"action.yml palette input misses {name}")
         self.assertIn("`auto`", row)
+
+    def test_auto_docs_read_every_holiday_day_in_the_timezone(self) -> None:
+        """Every auto day follows the timezone input, not only Christmas.
+
+        After the timezone input arrived, the docs still put "(UTC)" after
+        every holiday except Christmas, though one palette day drives them all.
+        """
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        row = next(line for line in readme.splitlines() if line.startswith("| `palette` |"))
+        action = (ROOT / "action.yml").read_text(encoding="utf-8")
+        start = action.index("\n  palette:\n")
+        end = action.index("\n    required:", start)
+        action_palette = action[start:end]
+        for label, text in (
+            ("README palette row", row),
+            ("action.yml palette input", action_palette),
+            ("palette_hint()", palette_hint()),
+            ("palette_cli_help()", palette_cli_help()),
+        ):
+            self.assertNotIn("(UTC)", text, label)
+            self.assertNotRegex(text, r"\bUTC days?\b", label)
+            self.assertRegex(text, r"timezone", label)
 
     def test_halloween_colors_replace_green_levels_and_default_svg_is_unchanged(self) -> None:
         """Primer Halloween levels 1-4, with the default empty cell left in place.
